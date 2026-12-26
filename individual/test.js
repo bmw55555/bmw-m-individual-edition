@@ -19,10 +19,10 @@ h._raw=k=>({speed:d.speed,rpm:d.rpm})[k];
 let u={};const x={w:raw.widgets.find(w=>w.type==='individualmotion'),c:{uniform:(ref,k,v)=>u[k]=v},ref:1,last:null};
 h._update(x,1000,true);assert.equal(u.u_live[2],0);d.speed=36;h._update(x,1500,true);assert(u.u_live[2]>.35&&u.u_live[2]<.5);assert.equal(u.u_live[0],1.2);const p=u.u_live[2];d.speed=0;h._update(x,2000,true);assert.equal(u.u_live[2],p);d.speed=null;h._update(x,2500,true);assert.equal(u.u_live[2],p);
 console.log('PASS speed/RPM gauge fraction and road phase; stationary and invalid speed freeze');
-h._raw=originalRaw;h._chosenName=()=> 'individual';h.vstate={hold:()=>false};h.screen={yielded:false};d.speed=10;d.speedAt=Date.now();assert.equal(h._layoutName(),'individual');d.speedAt-=5000;assert.equal(h._layoutName(),'off');d.speedAt=Date.now();d.demo=true;assert.equal(h._layoutName(),'off');console.log('PASS stale speed and demo mode return to native cluster');
+h._raw=originalRaw;h._chosenName=()=> 'individual';h.vstate={hold:()=>false};h.screen={yielded:false};d.speed=10;d.speedAt=Date.now();assert.equal(h._layoutName(),'off');d.speed=0;d.stage='P';d.stageAt=Date.now();assert.equal(h._layoutName(),'individual');d.speedAt-=5000;assert.equal(h._layoutName(),'off');d.speedAt=Date.now();d.stage='D';assert.equal(h._layoutName(),'off');d.demo=true;assert.equal(h._layoutName(),'off');console.log('PASS parked-only startup guard: moving, non-P and stale data return to native cluster');
 const a=JSON.parse(fs.readFileSync(path.join(root,'apps/rb_apex/app.json')));
-for(const k of ['hudLayout','demo'])assert.equal(a.settings.find(s=>s.key===k).default,'off');assert.equal(a.settings.find(s=>s.key==='autoStart').default,false);console.log('PASS Off/demo/autostart defaults');
-assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.3');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
+for(const k of ['hudLayout','demo'])assert.equal(a.settings.find(s=>s.key===k).default,'off');assert.equal(a.autostart,true);assert.equal(a.settings.find(s=>s.key==='autoStart').default,true);assert.equal(a.settings.find(s=>s.key==='autoStart').reset,1);console.log('PASS native autostart enabled and one-time settings migration; Off/demo defaults retained');
+assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.4');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
 for(const size of ['big','small']){const pic=assets.json('previews/individual.json')[size]; assert.equal(require('zlib').inflateSync(Buffer.from(pic.z,'base64')).length,pic.w*pic.h*4);}
 console.log('PASS RB Apex identity and both packed previews');
 assert(!raw.widgets.some(w=>w.id==='rpm_live'||w.token==='indRpm'));
