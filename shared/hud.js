@@ -1200,7 +1200,7 @@ class HudApp {
         const d=this.car.data(), live=d.demo ? (this.car.live || {}) : d, now=Date.now();
         const fresh=t=>isNum(t) && now>=t && now-t<=(d.demo ? 750 : 2000);
         if (!isNum(live.speed) || !fresh(live.speedAt)) return 'Waiting for live speed';
-        if (d.demo && (live.speed!==0 || live.stage!=='P' || !fresh(live.stageAt))) return 'Demo needs live P and 0 km/h';
+        if (live.speed!==0 || live.stage!=='P' || !fresh(live.stageAt)) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
         return '';
     }
     _layoutName() {
@@ -2015,7 +2015,8 @@ class HudApp {
 
     _rebuildInner() {
         if (!this.client.ready) return; // the 'ready' handler calls us again
-        if (this._vehKeep()) return;
+        // A parked-test overlay must not remain visible after its safety guard fails.
+        if (!this.individualReason() && this._vehKeep()) return;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
         this.widgets.clear();
