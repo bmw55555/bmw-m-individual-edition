@@ -1,11 +1,11 @@
 {
   "id": "rb_apex",
   "title": "RB Apex",
-  "description": "RB Apex | Individual Edition for iDrive 7. Experimental bench build, based on Cluster Themes.",
-  "version": "0.3.3",
+  "description": "RB Apex | Individual Edition for iDrive 7. Parked-only autostart test; not a road-use release.",
+  "version": "0.3.4",
   "vendor": "custom",
   "loggingId": "RBAP",
-  "autostart": false,
+  "autostart": true,
   "iconGlyph": "RB",
   "shared": [
     "hud.js",
@@ -233,7 +233,8 @@
       "key": "autoStart",
       "label": "Start with the car",
       "type": "bool",
-      "default": false
+      "default": true,
+      "reset": 1
     },
     {
       "key": "mapInTheme",
