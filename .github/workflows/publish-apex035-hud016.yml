@@ -1,0 +1,551 @@
+name: Publish verified APEX and HUD parked test updates
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-apex035-hud016.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'bmw55555/bmw-m-individual-edition'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Apply exact reviewed source changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '1cc1e16a76a34e8c2a8beb07381d244aed639d15'
+          cat > /tmp/runtime.patch <<'PATCH_RUNTIME'
+          diff --git a/README.md b/README.md
+          index 1fd66b1..9c3d496 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1 +1 @@
+          -# RB Apex · 0.3.4 alpha — parked autostart test
+          +# RB Apex · 0.3.5 alpha — optimized parked autostart test
+          @@ -3 +3 @@
+          -**Тест на стоящей машине, не дорожный выпуск.** Автозапуск приложения и настройка Start with the car включены; старое значение обновляется один раз. Выбранная тема сохраняется, для новой установки тема и деморежим по умолчанию Off. Индивидуальная приборка разрешена только при свежих реальных сигналах P и 0 км/ч; при отсутствии данных, иной передаче или движении возврат к штатной приборке. Модульные тесты и отдельные тесты миграции/автозапуска пройдены на программном стенде; совместимость со всеми штатными предупреждениями не подтверждена. Не использовать в поездке.
+          +**Тест на стоящей машине, не дорожный выпуск.** Обновление оптимизирует размер исходников и чтение актуальных данных селектора. [Аудит и ограничения 0.3.5](individual/APEX035_AUDIT.md). Автозапуск приложения и настройка Start with the car включены; старое значение обновляется один раз. Выбранная тема сохраняется, для новой установки тема и деморежим по умолчанию Off. Индивидуальная приборка разрешена только при свежих реальных сигналах P и 0 км/ч; при отсутствии данных, иной передаче или движении возврат к штатной приборке. Модульные тесты и отдельные тесты миграции/автозапуска пройдены на программном стенде; совместимость со всеми штатными предупреждениями не подтверждена. Не использовать в поездке.
+          diff --git a/apps/rb_apex/app.json b/apps/rb_apex/app.json
+          index 963d32c..c433a6c 100644
+          --- a/apps/rb_apex/app.json
+          +++ b/apps/rb_apex/app.json
+          @@ -4,2 +4,2 @@
+          -  "description": "RB Apex | Individual Edition for iDrive 7. Parked-only autostart test; not a road-use release.",
+          -  "version": "0.3.4",
+          +  "description": "RB Apex | Individual Edition for iDrive 7. Optimized parked-only test; not for driving.",
+          +  "version": "0.3.5",
+          @@ -59,2 +59,2 @@
+          -      "statusGearboxDrive": "s",
+          -      "DataPowerTrain2": "s"
+          +      "statusGearboxDrive": "rs",
+          +      "DataPowerTrain2": "rs"
+          diff --git a/apps/rb_apex/main.js b/apps/rb_apex/main.js
+          index 77c6be6..ce84a64 100644
+          --- a/apps/rb_apex/main.js
+          +++ b/apps/rb_apex/main.js
+          @@ -18,0 +19 @@ function startHud(ctx) {
+          +    let hud = null;
+          @@ -20 +21 @@ function startHud(ctx) {
+          -        const hud = new HudApp(ctx);
+          +        hud = new HudApp(ctx);
+          @@ -22 +23 @@ function startHud(ctx) {
+          -        process.on('exit', () => { try { hud.stop(); } catch (e) { /* exiting anyway */ } });
+          +        process.once('exit', () => { try { hud.stop(); } catch (e) { /* exiting anyway */ } });
+          @@ -24,0 +26 @@ function startHud(ctx) {
+          +        if (hud) { try { hud.stop(); } catch (_) {} }
+          diff --git a/hud_test/README.md b/hud_test/README.md
+          index 652a65f..d73c0da 100644
+          --- a/hud_test/README.md
+          +++ b/hud_test/README.md
+          @@ -1 +1 @@
+          -# Ruslan Individual Edition HUD 0.1.5 — source-only, parked test candidate
+          +# Ruslan Individual Edition HUD 0.1.6 — source-only, parked test candidate
+          @@ -3,0 +4,2 @@ Pre-release source, no executable or real SDK included. Do not use in traffic. A
+          +
+          +0.1.6: polls live speed and selector every 500 ms only where native metadata supplies a getter. Independent selector evidence must be fresh, unambiguous and consistent with P; missing or invalid data never authorizes drawing. The selected theme is reconsidered on late data only after the user opens the app manually. Disconnection retires cached overlay layers before the renderer can replay them. Diagnostic status names the reason for a parked-test pause. Tests are synthetic, not a real MGU SDK build or hardware qualification.
+          diff --git a/hud_test/apps/rb_hud_bench/app.json b/hud_test/apps/rb_hud_bench/app.json
+          index 8be4e11..a6f46a9 100644
+          --- a/hud_test/apps/rb_hud_bench/app.json
+          +++ b/hud_test/apps/rb_hud_bench/app.json
+          @@ -5 +5 @@
+          -  "version": "0.1.5",
+          +  "version": "0.1.6",
+          @@ -63,2 +63,2 @@
+          -      "statusGearboxDrive": "s",
+          -      "DataPowerTrain2": "s"
+          +      "statusGearboxDrive": "rs",
+          +      "DataPowerTrain2": "rs"
+          diff --git a/hud_test/kit/runtime/car.js b/hud_test/kit/runtime/car.js
+          index a139287..549beb2 100644
+          --- a/hud_test/kit/runtime/car.js
+          +++ b/hud_test/kit/runtime/car.js
+          @@ -109 +109 @@ class Car {
+          -        this.live = {}; this.fieldAt = {}; this.lastCar = 0; this.listeners = [];
+          +        this.live = {}; this.stageSources = {}; this.fieldAt = {}; this.stopped = false; this.lastCar = 0; this.listeners = [];
+          @@ -117,0 +118 @@ class Car {
+          +            if (this.stopped) return;
+          @@ -124,0 +126,8 @@ class Car {
+          +        // Preserve independent selector evidence: a new P from one source
+          +        // cannot erase fresh conflicting D/R/N from another.
+          +        const putStage = (source, stage) => {
+          +            if (this.stopped) return;
+          +            this.stageSources[source] = { stage: stage || null, at: Date.now() };
+          +            if (stage) put('stage', stage);
+          +            else this.fieldAt.stage = 0;
+          +        };
+          @@ -129 +138 @@ class Car {
+          -        if (groups.includes('speed')) add('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', (v) => put('speed', sc('speed', v.speedVehicleCentreOfGravity), true));
+          +        if (groups.includes('speed')) add('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', (v) => put('speed', sc('speed', v && v.speedVehicleCentreOfGravity), true));
+          @@ -136,3 +145,3 @@ class Car {
+          -                const g = gearOf(v.statusActualGearDrive), s = stageOf(v.statusActualStageDrive);
+          -                put('stage', s);
+          -                put('program', programOf(v));
+          +                const g = gearOf(v && v.statusActualGearDrive), s = stageOf(v && v.statusActualStageDrive);
+          +                putStage('gearbox', s);
+          +                if (v) put('program', programOf(v));
+          @@ -145,2 +154,2 @@ class Car {
+          -                if (!sel) { this.fieldAt.stage = 0; return; }
+          -                put('stage', sel.stage);
+          +                putStage('selection', sel && sel.stage);
+          +                if (!sel) return;
+          @@ -165,2 +174,8 @@ class Car {
+          -        Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, pollMs[iface] ? { pollMs: pollMs[iface] } : undefined)
+          -            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+          +        Object.keys(watches).forEach((iface) => {
+          +            const opts = { pollMs: pollMs[iface], onUnavailable: () => {
+          +                if (iface === 'de.bmw.infotainment.vehicle.Vehicle2') { this.live.speed = null; this.fieldAt.speed = 0; }
+          +                if (iface === 'de.bmw.infrastructure.VehicleInformation') { this.live.stage = null; this.fieldAt.stage = 0; this.stageSources = {}; }
+          +            }};
+          +            ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, opts)
+          +                .then((s) => { if (this.stopped) { if (s.shutdown) s.shutdown(); return; } this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); });
+          +        });
+          @@ -172 +187 @@ class Car {
+          -        setInterval(() => {
+          +        this.demoTimer = setInterval(() => {
+          @@ -184,0 +200,10 @@ class Car {
+          +    stop() {
+          +        this.stopped = true;
+          +        clearInterval(this.demoTimer);
+          +        this.subs.forEach(s => { if (s.shutdown) s.shutdown(); });
+          +        this.subs = [];
+          +        this.listeners = [];
+          +        this.fieldAt = {};
+          +        this.stageSources = {};
+          +    }
+          +
+          diff --git a/hud_test/kit/runtime/signals.js b/hud_test/kit/runtime/signals.js
+          index 2a6830c..8c21924 100644
+          --- a/hud_test/kit/runtime/signals.js
+          +++ b/hud_test/kit/runtime/signals.js
+          @@ -61,0 +62,7 @@ async function watch(iface, instance, handlers, log, opts) {
+          +        // Avoid overlapping reads and discard a reply superseded by a
+          +        // newer notification or by provider disappearance.
+          +        const inFlight = {}, epochs = {};
+          +        let generation = 0;
+          +        let pollTimer = null, stopped = false, availabilityKnown = false;
+          +        const oldShutdown = res.shutdown;
+          +        res.shutdown = () => { clearInterval(pollTimer); stopped = true; res.available = false; generation++; return oldShutdown(); };
+          @@ -63,3 +70,6 @@ async function watch(iface, instance, handlers, log, opts) {
+          -            if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
+          -                p.getValue(f, 3000).then((v) => handlers[f](v)).catch(() => {});
+          -            }
+          +            if (stopped || !(cfg.fields && cfg.fields[f] && cfg.fields[f].getter) || inFlight[f]) return;
+          +            const gen = generation, epoch = epochs[f] || 0;
+          +            inFlight[f] = true;
+          +            Promise.resolve().then(() => p.getValue(f, opts && opts.pollMs === 500 ? 1000 : 3000)).then((v) => {
+          +                if (gen === generation && epoch === (epochs[f] || 0) && res.available) handlers[f](v);
+          +            }).catch(() => {}).then(() => { inFlight[f] = false; });
+          @@ -66,0 +77,4 @@ async function watch(iface, instance, handlers, log, opts) {
+          +        if (opts && opts.pollMs && log) {
+          +            const readable = fields.filter((f) => cfg.fields && cfg.fields[f] && cfg.fields[f].getter);
+          +            log.info('signals ' + iface + ': polling getters ' + (readable.join(', ') || '(none; notifications only)') + ' every ' + opts.pollMs + ' ms');
+          +        }
+          @@ -68 +82 @@ async function watch(iface, instance, handlers, log, opts) {
+          -            try { return p.subscribeToAvailability((a) => { res.available = !!a; if (a) setImmediate(fetchAll); }); } catch (e) { return null; /* older binding */ }
+          +            try { return p.subscribeToAvailability((a) => { if (stopped) return; availabilityKnown = true; if (res.available !== !!a) generation++; res.available = !!a; if (a) setImmediate(fetchAll); else if (opts && opts.onUnavailable) opts.onUnavailable(); }); } catch (e) { return null; /* older binding */ }
+          @@ -72 +86 @@ async function watch(iface, instance, handlers, log, opts) {
+          -                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+          +                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { if (stopped || (availabilityKnown && !res.available)) return; epochs[f] = (epochs[f] || 0) + 1; handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+          @@ -78 +92 @@ async function watch(iface, instance, handlers, log, opts) {
+          -        if (opts && opts.pollMs) setInterval(() => { if (res.available) setImmediate(fetchAll); }, opts.pollMs);
+          +        if (opts && opts.pollMs) pollTimer = setInterval(() => { if (res.available) setImmediate(fetchAll); }, opts.pollMs);
+          diff --git a/hud_test/shared/hud.js b/hud_test/shared/hud.js
+          index 298e865..66c66d8 100644
+          --- a/hud_test/shared/hud.js
+          +++ b/hud_test/shared/hud.js
+          @@ -840,0 +841,4 @@ class HudApp {
+          +        // Values are notified on change; a parked vehicle may stay silent.
+          +        // Read getters only where installed SDK metadata says they exist.
+          +        extra['de.bmw.infotainment.vehicle.Vehicle2'] = { $pollMs: 500 };
+          +        extra['de.bmw.infrastructure.VehicleInformation'] = { $pollMs: 500 };
+          @@ -880,0 +885,4 @@ class HudApp {
+          +            // cluster-render client replays cached layers before emitting ready.
+          +            // Retire test layers now, while disconnected, rather than replaying
+          +            // stale content on a connection whose Park evidence may have expired.
+          +            this._retireParkedLayers();
+          @@ -1102,0 +1111 @@ class HudApp {
+          +        if (this.demo && this.demo.real && this.demo.real.stop) this.demo.real.stop();
+          @@ -1106,0 +1116,2 @@ class HudApp {
+          +        this._retireParkedLayers();
+          +        HudClaim.standing(CLAIM_ID, false);
+          @@ -1190 +1201 @@ class HudApp {
+          -    _parkTestAllowed() {
+          +    _parkTestBlock() {
+          @@ -1192 +1203 @@ class HudApp {
+          -        if (!real || this.setting('demo') !== 'off' || this.demo.playing()) return false;
+          +        if (!real || this.setting('demo') !== 'off' || this.demo.playing()) return 'demo or real data unavailable';
+          @@ -1194,2 +1205,8 @@ class HudApp {
+          -        return live.stage === 'P' && live.speed === 0 && age.stage > 0 && age.speed > 0 &&
+          -            now >= age.stage && now >= age.speed && now - age.stage <= 1500 && now - age.speed <= 1500;
+          +        const fresh = at => at > 0 && now >= at && now - at <= 1500;
+          +        if (!fresh(age.speed)) return 'waiting for fresh live speed';
+          +        if (live.speed !== 0) return 'vehicle not stationary';
+          +        const sources = Object.values(real.stageSources || {}).filter(x => x && fresh(x.at));
+          +        if (!sources.some(x => x.stage === 'P')) return 'waiting for fresh live selector P';
+          +        if (sources.some(x => x.stage !== 'P')) return 'selector not P, invalid or conflicting signals';
+          +        // Never allow stale/guessed selector data or demo to authorize layers.
+          +        return null;
+          @@ -1196,0 +1214 @@ class HudApp {
+          +    _parkTestAllowed() { return this._parkTestBlock() === null; }
+          @@ -1338,0 +1357 @@ class HudApp {
+          +        if (this.activeName === 'off' && this._chosenName() !== 'off' && this._parkTestBlock()) return this.label + ' parked test paused: ' + this._parkTestBlock() + '; BMW HUD remains';
+          @@ -1959,0 +1979,11 @@ class HudApp {
+          +    _retireParkedLayers() {
+          +        this._layerRefs().forEach(r => r.c.drop(r.ref));
+          +        this.widgets.clear();
+          +        this.placed = [];
+          +        this.sheets = [];
+          +        this.pixelBytes = 0;
+          +        this.layerStates.clear();
+          +        this.activeName = 'off';
+          +        this.stallTimers.forEach(t => clearTimeout(t)); this.stallTimers.clear();
+          +    }
+          +
+          @@ -1961 +1991,4 @@ class HudApp {
+          -        if (!this.client.ready) return; // the 'ready' handler calls us again
+          +        if (!this.client.ready) {
+          +            this._retireParkedLayers();
+          +            return; // the 'ready' handler calls us again
+          +        }
+          @@ -2636 +2669,10 @@ class HudApp {
+          -        if (!this._parkTestAllowed() && this.activeName !== 'off') { this._rebuild(); return; }
+          +        // Re-evaluate the selected layout when real signals arrive late or
+          +        // become stale. Do not retry every tick if another app owns the HUD.
+          +        const block = this._parkTestBlock();
+          +        if (block !== this.parkBlock) {
+          +            this.parkBlock = block;
+          +            this.log.info('parked HUD: ' + (block || 'fresh real P and 0 km/h'));
+          +            this._status();
+          +        }
+          +        if (block && this.activeName !== 'off') { this._rebuild(); return; }
+          +        if (!block && this.client.ready && this.activeName === 'off' && this._layoutName() !== 'off') { this._rebuild(); return; }
+          diff --git a/individual/test.js b/individual/test.js
+          index 01e2752..84b0d81 100644
+          --- a/individual/test.js
+          +++ b/individual/test.js
+          @@ -25 +25 @@ for(const k of ['hudLayout','demo'])assert.equal(a.settings.find(s=>s.key===k).d
+          -assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.4');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
+          +assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.5');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
+          diff --git a/kit/runtime/car.js b/kit/runtime/car.js
+          index 9a1a4c0..966ae65 100644
+          --- a/kit/runtime/car.js
+          +++ b/kit/runtime/car.js
+          @@ -109 +109 @@ class Car {
+          -        this.live = {}; this.lastCar = 0; this.listeners = [];
+          +        this.live = { stageSources: {} }; this.lastCar = 0; this.listeners = []; this.stopped = false;
+          @@ -117,0 +118 @@ class Car {
+          +            if (this.stopped) return;
+          @@ -125,0 +127,10 @@ class Car {
+          +        // Each selector source carries its own timestamp. A later P from another
+          +        // provider must not override a fresh contradictory D/N/R indication.
+          +        const putStage = (source, stage) => {
+          +            if (this.stopped) return;
+          +            this.live.stageSources[source] = { stage: stage || null, at: Date.now() };
+          +            if (stage !== undefined) put('stage', stage);
+          +            else if (!Object.values(this.live.stageSources).some(x => x.stage && Date.now() - x.at <= 2000)) {
+          +                this.live.stage = null; this.live.stageAt = 0;
+          +            }
+          +        };
+          @@ -139,2 +150,2 @@ class Car {
+          -                const g = gearOf(v.statusActualGearDrive), s = stageOf(v.statusActualStageDrive);
+          -                if (s !== undefined) put('stage', s);
+          +                const g = gearOf(v && v.statusActualGearDrive), s = stageOf(v && v.statusActualStageDrive);
+          +                putStage('gearbox', s);
+          @@ -147,0 +159 @@ class Car {
+          +                putStage('selection', sel && sel.stage);
+          @@ -149 +160,0 @@ class Car {
+          -                if (sel.stage !== undefined) put('stage', sel.stage);
+          @@ -168,2 +179,8 @@ class Car {
+          -        Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, pollMs[iface] ? { pollMs: pollMs[iface] } : undefined)
+          -            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+          +        Object.keys(watches).forEach((iface) => {
+          +            const opts = { pollMs: pollMs[iface], onUnavailable: () => {
+          +                if (iface === 'de.bmw.infotainment.vehicle.Vehicle2') { this.live.speed = null; this.live.speedAt = 0; }
+          +                if (iface === 'de.bmw.infrastructure.VehicleInformation') { this.live.stage = null; this.live.stageAt = 0; this.live.stageSources = {}; }
+          +            }};
+          +            ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, opts)
+          +                .then((s) => { if (this.stopped) { s.shutdown(); return; } this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); });
+          +        });
+          @@ -175 +192 @@ class Car {
+          -        setInterval(() => {
+          +        this.demoTimer = setInterval(() => {
+          @@ -187,0 +205,11 @@ class Car {
+          +    stop() {
+          +        if (this.stopped) return;
+          +        this.stopped = true;
+          +        clearInterval(this.demoTimer);
+          +        this.subs.forEach(s => { if (s.shutdown) s.shutdown(); });
+          +        this.subs = [];
+          +        this.listeners = [];
+          +        this.live.speed = null; this.live.speedAt = 0;
+          +        this.live.stage = null; this.live.stageAt = 0; this.live.stageSources = {};
+          +    }
+          +
+          diff --git a/kit/runtime/signals.js b/kit/runtime/signals.js
+          index 22315e8..8c21924 100644
+          --- a/kit/runtime/signals.js
+          +++ b/kit/runtime/signals.js
+          @@ -66 +66 @@ async function watch(iface, instance, handlers, log, opts) {
+          -        let pollTimer = null;
+          +        let pollTimer = null, stopped = false, availabilityKnown = false;
+          @@ -68 +68 @@ async function watch(iface, instance, handlers, log, opts) {
+          -        res.shutdown = () => { clearInterval(pollTimer); generation++; return oldShutdown(); };
+          +        res.shutdown = () => { clearInterval(pollTimer); stopped = true; res.available = false; generation++; return oldShutdown(); };
+          @@ -70 +70 @@ async function watch(iface, instance, handlers, log, opts) {
+          -            if (!(cfg.fields && cfg.fields[f] && cfg.fields[f].getter) || inFlight[f]) return;
+          +            if (stopped || !(cfg.fields && cfg.fields[f] && cfg.fields[f].getter) || inFlight[f]) return;
+          @@ -82 +82 @@ async function watch(iface, instance, handlers, log, opts) {
+          -            try { return p.subscribeToAvailability((a) => { if (res.available !== !!a) generation++; res.available = !!a; if (a) setImmediate(fetchAll); }); } catch (e) { return null; /* older binding */ }
+          +            try { return p.subscribeToAvailability((a) => { if (stopped) return; availabilityKnown = true; if (res.available !== !!a) generation++; res.available = !!a; if (a) setImmediate(fetchAll); else if (opts && opts.onUnavailable) opts.onUnavailable(); }); } catch (e) { return null; /* older binding */ }
+          @@ -86 +86 @@ async function watch(iface, instance, handlers, log, opts) {
+          -                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { epochs[f] = (epochs[f] || 0) + 1; handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+          +                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { if (stopped || (availabilityKnown && !res.available)) return; epochs[f] = (epochs[f] || 0) + 1; handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+          diff --git a/mgu-repo.json b/mgu-repo.json
+          index f7b6988..9143391 100644
+          --- a/mgu-repo.json
+          +++ b/mgu-repo.json
+          @@ -15 +15,5 @@
+          -      "output": "dist/{id}@{version}.tgz"
+          +      "output": "dist/{id}@{version}.tgz",
+          +      "shared": [
+          +        "kit",
+          +        "shared"
+          +      ]
+          diff --git a/shared/hud.js b/shared/hud.js
+          index 111f9e3..d148a5a 100644
+          --- a/shared/hud.js
+          +++ b/shared/hud.js
+          @@ -849,0 +850,3 @@ class HudApp {
+          +        // Selector may notify only on a change; poll its read-only getters if the
+          +        // unit exposes them. The build drops unavailable access flags.
+          +        extra['de.bmw.infrastructure.VehicleInformation'] = { $pollMs: 500 };
+          @@ -889,0 +893 @@ class HudApp {
+          +            this._retireParkedLayers();
+          @@ -974,0 +979 @@ class HudApp {
+          +        if (this.started || this.stopped) return;
+          @@ -1103,0 +1109,4 @@ class HudApp {
+          +        if (this.stopped) return;
+          +        this.stopped = true; this.started = false;
+          +        if (this.demo) this._guard('demo stop', () => this.demo.stop('App stopped'));
+          +        if (this.demo && this.demo.real && this.demo.real.stop) this._guard('vehicle feed stop', () => this.demo.real.stop());
+          @@ -1111,0 +1121 @@ class HudApp {
+          +        this.layouts.close();
+          @@ -1115,0 +1126 @@ class HudApp {
+          +        this._retireParkedLayers();
+          @@ -1203 +1214,7 @@ class HudApp {
+          -        if (live.speed!==0 || live.stage!=='P' || !fresh(live.stageAt)) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+          +        if (live.speed!==0) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+          +        const sources = live.stageSources;
+          +        if (sources) {
+          +            const current = Object.values(sources).filter(x => x && fresh(x.at));
+          +            if (!current.some(x => x.stage === 'P')) return d.demo ? 'Demo needs live P and 0 km/h' : 'Waiting for fresh live selector P';
+          +            if (current.some(x => x.stage !== 'P')) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+          +        } else if (live.stage!=='P' || !fresh(live.stageAt)) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+          @@ -2015,0 +2033,7 @@ class HudApp {
+          +    _retireParkedLayers() {
+          +        this._layerRefs().forEach(r => r.c.drop(r.ref));
+          +        this.widgets.clear(); this.placed = []; this.sheets = [];
+          +        this.pixelBytes = 0; this.layerStates.clear(); this.activeName = 'off';
+          +        this.stallTimers.forEach(t => clearTimeout(t)); this.stallTimers.clear();
+          +    }
+          +
+          @@ -2017 +2041 @@ class HudApp {
+          -        if (!this.client.ready) return; // the 'ready' handler calls us again
+          +        if (this.stopped || !this.client.ready) { this._retireParkedLayers(); return; }
+          diff --git a/shared/layouts.js b/shared/layouts.js
+          index f7b44ab..7bfac91 100644
+          --- a/shared/layouts.js
+          +++ b/shared/layouts.js
+          @@ -128,0 +129,2 @@ class Layouts {
+          +    close() { clearTimeout(this._timer); if (this.watcher) { this.watcher.close(); this.watcher = null; } this.changeListeners = []; }
+          +
+          @@ -132 +134 @@ class Layouts {
+          -            fs.watch(this.dir, { persistent: false }, () => {
+          +            this.watcher = fs.watch(this.dir, { persistent: false }, () => {
+          PATCH_RUNTIME
+          cat > /tmp/test-doc.patch <<'PATCH_TEST'
+          diff --git a/bench/run-app.js b/bench/run-app.js
+          index 1eeea69..dab1c8e 100644
+          --- a/bench/run-app.js
+          +++ b/bench/run-app.js
+          @@ -110 +110,2 @@ setInterval(() => {
+          -    hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: g > 0 ? 'G' + g : 'N_OR_P', statusActualStageDrive: g > 0 ? 'D' : 'P' });
+          +    if (v.stageFault !== 'missing') hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: g > 0 ? 'G' + g : 'N_OR_P', statusActualStageDrive: v.stageFault === 'invalid' ? 'INVALID' : (v.stage || (g > 0 ? 'D' : 'P')) });
+          +    if (v.selection !== undefined) hu.feed('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2', { statusGearSelectionDrive: v.selection });
+          diff --git a/individual/APEX035_AUDIT.md b/individual/APEX035_AUDIT.md
+          new file mode 100644
+          index 0000000..ba3bc95
+          --- /dev/null
+          +++ b/individual/APEX035_AUDIT.md
+          @@ -0,0 +1,6 @@
+          +# RB Apex 0.3.5 — parked test only
+          +Compared with upstream Cluster Themes 0.19.11. The source catalog now limits APEX build inputs to its own app, kit and shared folders. Assets for unavailable layouts have been removed from the active tree, preserving the Individual design and all its original packaged assets. The previous tree required roughly 20.9 MB of source data before building; the new tree requires about 5 MB. This Store version reserves up to three times the source size for a build in RAM, so roughly 63 MB is consistent with temporary space, not the actual package. The mock-SDK tgz was about 1.75 MB. Real package size may differ.
+          +
+          +The 0.3.4 parked guard needed fresh selector and speed data, but requested speed reads only. 0.3.5 requests read-only selector reads periodically when the car exposes getters. The original build compatibility filter drops unsupported access flags. Missing/stale/invalid/contradictory inputs and leaving P or nonzero speed remove the custom overlay. APEX autostart, user opt-out and saved theme are unchanged. Extra cleanup prevents a stopped engine refreshing signals. Source paths and existing HUD 0.1.5 are isolated.
+          +
+          +Tests: synthetic SDK contract; initial autostart and settings migration; stationary renderer scene and shader compilation with software GLES; loss/recovery, invalid and conflicting selector, stale speed, moving and Off; exact minimal source packaging. No real MGU SDK, vehicle warnings, real-time driving suitability or physical display compatibility verified. This is not a road-use release. If selector getters are not provided, the overlay remains safely off when notifications expire. Never disable native warnings or use in motion. Capture new logs if the issue persists.
+          diff --git a/individual/autostart_test.js b/individual/autostart_test.js
+          new file mode 100644
+          index 0000000..dd601d9
+          --- /dev/null
+          +++ b/individual/autostart_test.js
+          @@ -0,0 +1,21 @@
+          +'use strict';
+          +const assert=require('assert'), fs=require('fs'), os=require('os'), path=require('path'), vm=require('vm');
+          +const root=path.resolve(__dirname,'..');
+          +const spec=JSON.parse(fs.readFileSync(path.join(root,'apps/rb_apex/app.json'),'utf8'));
+          +const runtime=fs.readFileSync(path.join(root,'kit/runtime/mgu.js'),'utf8');
+          +const match=runtime.match(/class Settings[\s\S]*?\n}\n/);assert(match);
+          +const dir=fs.mkdtempSync(path.join(os.tmpdir(),'apex035-'));
+          +const log={info(){},warn(){},error(){}};
+          +try {
+          + const {Settings}=new Function('fs','path','DATA_DIR','log',match[0]+'\nreturn {Settings};')(fs,path,dir,log);
+          + fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({autoStart:false,hudLayout:'individual',demo:'off'}));
+          + let settings=new Settings(spec.settings);assert.equal(settings.get('autoStart'),true);assert.equal(settings.get('hudLayout'),'individual');assert.equal(settings.get('demo'),'off');
+          + settings.set('autoStart',false);settings=new Settings(spec.settings);assert.equal(settings.get('autoStart'),false);assert.equal(settings.get('hudLayout'),'individual');
+          + console.log('PASS existing settings migrate once, selected theme retained and later user opt-out respected');
+          + let captured,starts=0,pages=0;class Hud{start(){starts++;}stop(){}}class Page{start(){pages++;}}
+          + const code=fs.readFileSync(path.join(root,'apps/rb_apex/main.js'),'utf8');
+          + vm.runInNewContext(code,{require:id=>id==='./kit/mgu'?{run:x=>{captured=x;}}:id==='./hud'?Hud:id==='./page'?Page:require(id), process:{once(){}}});
+          + const bg={settings:{get:()=>true},log,spec};const engine=captured.background(bg);assert(engine instanceof Hud);assert.equal(starts,1);captured.start({...bg,background:engine});assert.equal(starts,1);assert.equal(pages,1);
+          + assert.equal(captured.background({...bg,settings:{get:()=>false}}),null);
+          + console.log('PASS background startup, foreground reuses the same engine, opt-out stays off');
+          +} finally {fs.rmSync(dir,{recursive:true,force:true});}
+          diff --git a/individual/bench_capture.py b/individual/bench_capture.py
+          index 13eb7b7..8fbad57 100644
+          --- a/individual/bench_capture.py
+          +++ b/individual/bench_capture.py
+          @@ -100,2 +100,2 @@ assert e['layers'],'no rendered layers';assert all(x['state']=='shown' for x in
+          -p=road(e);time.sleep(.45);p2=road(snapshot());assert p==p2,(p,p2);render(e,out/'00_stationary.png')
+          -post('/setting',{'key':'demo','value':'on'});time.sleep(1);demo=snapshot();assert demo['layers'],'park preview missing';render(demo,out/'04_park.png');print('PASS demo parked',flush=True)
+          +p=road(e);time.sleep(4.5);p2=road(snapshot());assert p==p2,(p,p2);render(e,out/'00_stationary.png');print('PASS stationary display remains active over freshness window',flush=True)
+          +post('/setting',{'key':'demo','value':'on'});time.sleep(1);demo=snapshot();assert demo['layers'],'park preview missing';render(demo,out/'04_park.png');print('PASS demonstration still requires P and live zero',flush=True)
+          @@ -103 +103 @@ post('/setting',{'key':'demo','value':'off'});time.sleep(.6)
+          -sig(88,2200);time.sleep(1);e=snapshot();p=road(e);time.sleep(.25);p2=road(snapshot());assert p!=p2,(p,p2);render(e,out/'01_driving.png');print('PASS road stationary and moving',p,p2,flush=True)
+          +sig(88,2200);time.sleep(.8);assert not snapshot()['layers'],'non-zero speed failed to release overlay';print('PASS moving car returns to stock cluster',flush=True)
+          @@ -106,7 +106,12 @@ for k,expected in {'speed':88,'rpm':2200,'oil':104,'coolant':92,'gear':5,'fuelL'
+          -print('PASS raw SOME/IP fixture decoding: speed, RPM, oil, coolant, gear, fuel, range, ambient',flush=True)
+          -sig(128,3500);time.sleep(1);render(snapshot(),out/"02_high.png")
+          -sig(45,1500);time.sleep(1);render(snapshot(),out/"03_half.png")
+          -sig(0,750);time.sleep(.45);p=road(snapshot());time.sleep(.5);p2=road(snapshot());assert p==p2;print('PASS stop freezes animation',flush=True)
+          -post('/signals',{'mode':'manual','values':{'speedFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'missing speed did not release custom layers';print('PASS missing speed releases all custom layers',flush=True)
+          -sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh speed';print('PASS fresh speed restores chosen theme',flush=True)
+          -post('/signals',{'mode':'manual','values':{'speedFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid speed did not release custom layers';print('PASS invalid speed releases all custom layers',flush=True)
+          +sig(0,750);time.sleep(1);assert snapshot()['layers'],'no recovery in P';print('PASS fresh P restores selected theme',flush=True)
+          +post('/signals',{'mode':'manual','values':{'speed':0,'rpm':750,'stage':'D','condition':10}});time.sleep(.8);assert not snapshot()['layers'],'D with zero speed did not release custom layers';print('PASS D at zero releases overlay',flush=True)
+          +sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on P'
+          +post('/signals',{'mode':'manual','values':{'speed':0,'stageFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'stale selector did not release custom layers';print('PASS stale selector releases overlay',flush=True)
+          +sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh P'
+          +post('/signals',{'mode':'manual','values':{'speed':0,'stageFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid selector did not release custom layers';print('PASS invalid selector releases overlay',flush=True)
+          +sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh stage'
+          +post('/signals',{'mode':'manual','values':{'speed':0,'stage':'P','selection':'R','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'conflicting selector did not release custom layers';print('PASS contradictory selector releases overlay',flush=True)
+          +sig(0,750);time.sleep(2.8);assert snapshot()['layers'],'no recovery after contrary source becomes stale'
+          +post('/signals',{'mode':'manual','values':{'speedFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'missing speed did not release custom layers';print('PASS missing speed releases overlay',flush=True)
+          +sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh speed'
+          +post('/signals',{'mode':'manual','values':{'speedFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid speed did not release custom layers';print('PASS invalid speed releases overlay',flush=True)
+          diff --git a/individual/selector_test.js b/individual/selector_test.js
+          new file mode 100644
+          index 0000000..d20a1c7
+          --- /dev/null
+          +++ b/individual/selector_test.js
+          @@ -0,0 +1,31 @@
+          +'use strict';
+          +// Fresh, read-only selector/speed fixtures. No vehicle or live renderer.
+          +const assert=require('assert'), path=require('path');
+          +const root=path.resolve(__dirname,'..'), built=path.join(root,'dist/rb_apex/source/javascript');
+          +const Car=require(path.join(built,'kit/car')), Hud=require(path.join(built,'hud'));
+          +const SPEED='de.bmw.infotainment.vehicle.Vehicle2', SELECTOR='de.bmw.infrastructure.VehicleInformation';
+          +const watched={}; let shutdowns=0;
+          +const ctx={spec:{config:{}},settings:{get:k=>k==='demo'?'off':undefined},log:{info(){},warn(){}},signals:{watch(iface,inst,handlers,log,opts){ watched[iface]={handlers,opts};return Promise.resolve({shutdown(){shutdowns++;return Promise.resolve();}});}}};
+          +(async()=>{
+          +const car=new Car(ctx,['speed','gear'],{[SPEED]:{$pollMs:500},[SELECTOR]:{$pollMs:500}});
+          +const h=Object.create(Hud.prototype);h.car=car;
+          +const speed=v=>watched[SPEED].handlers.statusCarSpeed2({speedVehicleCentreOfGravity:v});
+          +const gear=v=>watched[SELECTOR].handlers.statusGearboxDrive({statusActualGearDrive:'N_OR_P',statusActualStageDrive:v});
+          +const selection=v=>watched[SELECTOR].handlers.DataPowerTrain2({statusGearSelectionDrive:v});
+          +assert.equal(watched[SPEED].opts.pollMs,500);assert.equal(watched[SELECTOR].opts.pollMs,500);
+          +speed(0);assert(h.individualReason(),'missing selector must fail closed');
+          +gear('P');assert.equal(h.individualReason(),'');
+          +selection('_1');assert(h.individualReason(),'fresh contrary selector must block');
+          +gear('P');assert(h.individualReason(),'later P from different source cannot override fresh D');
+          +selection('P');assert.equal(h.individualReason(),'');
+          +gear('INVALID');selection('NP');assert(h.individualReason(),'invalid/N-or-P is not fresh Park');
+          +gear('P');assert(h.individualReason(),'fresh ambiguous second selector cannot authorize');selection('P');assert.equal(h.individualReason(),'');
+          +car.live.stageSources.selection.at-=3000;car.live.stageSources.gearbox.at-=3000;assert(h.individualReason(),'stale selector must fail closed');
+          +gear('P');assert.equal(h.individualReason(),'');
+          +watched[SELECTOR].opts.onUnavailable();assert(h.individualReason(),'lost selector provider must immediately stop overlay');
+          +gear('P');assert.equal(h.individualReason(),'');
+          +watched[SPEED].opts.onUnavailable();assert(h.individualReason(),'lost speed provider must immediately stop overlay');
+          +speed(65535);assert(h.individualReason(),'invalid speed must not pass');speed(0);assert.equal(h.individualReason(),'');
+          +await Promise.resolve();car.stop();assert(h.individualReason());assert.equal(shutdowns,2);gear('P');speed(0);assert(h.individualReason(),'late data after stop cannot revive overlay');
+          +console.log('PASS selector polling, conflict, unavailable provider, invalid/stale data, fresh recovery, clean stop');
+          +})().catch(e=>{console.error(e);process.exit(1);});
+          diff --git a/individual/test.sh b/individual/test.sh
+          index b52e267..2f675d9 100755
+          --- a/individual/test.sh
+          +++ b/individual/test.sh
+          @@ -17,0 +18,3 @@ node individual/poll_test.js
+          +node individual/selector_test.js
+          +
+          +node individual/autostart_test.js
+          PATCH_TEST
+          echo 'cf2a95efc171597ad5c2839a596455dd02452ce8f3bad5cbba899cf7688f38b2  /tmp/runtime.patch' | sha256sum -c -
+          echo 'ce3d3fca364f07176bbe442ae52d5e0af1d32cfb4cd26936cc270f3ad043f07c  /tmp/test-doc.patch' | sha256sum -c -
+          git apply --unidiff-zero --index /tmp/runtime.patch /tmp/test-doc.patch
+          python3 - <<'PY'
+          import json, pathlib
+          base=pathlib.Path('apps/rb_apex/hud')
+          keep={'ind_plate','ind_medium','ind_gear','ind_speed','rb_small','head'}
+          for p in (base/'fonts').glob('*.json'):
+              if p.stem not in keep: p.unlink()
+          for dirname in ('layouts','previews'):
+              for p in (base/dirname).glob('*.json'):
+                  if p.stem!='individual': p.unlink()
+          apex=json.load(open('apps/rb_apex/app.json'))
+          hud=json.load(open('hud_test/apps/rb_hud_bench/app.json'))
+          assert apex['id']=='rb_apex' and apex['version']=='0.3.5' and apex['autostart'] is True
+          assert hud['id']=='rb_hud_bench' and hud['version']=='0.1.6' and hud['autostart'] is False
+          assert hud['config']['parkedTestOnly'] is True
+          PY
+          git add -u -- apps/rb_apex/hud
+          TREE=$(git write-tree)
+          test "$(git rev-parse "$TREE:apps")" = '271b4e66344e676974cb84b7f67316924e6a8729'
+          test "$(git rev-parse "$TREE:kit")" = 'aee512847b53a0ddea0d31564389a77501ce3a60'
+          test "$(git rev-parse "$TREE:shared")" = '45020bd1839cf2c33ea4454fd97ab7ce54bf3068'
+          test "$(git rev-parse "$TREE:hud_test")" = 'a54d8ea30fabb27e522622873441b344f265c375'
+          test "$(git rev-parse "$TREE:individual")" = '832265383b0da7a9ead75e305e5ad16e837d1983'
+          test "$(git rev-parse "$TREE:bench")" = '3b6a72475798b37165464ee3e9076588860ae335'
+          test "$(git rev-parse "$TREE:mgu-repo.json")" = '9143391c51d3731f0d03dff0cc5414ba72619657'
+          test "$(git rev-parse "$TREE:README.md")" = '9c3d4965113071f361281e6ad446a67a37d14c6e'
+          test "$(git diff --cached --name-only | wc -l)" -eq 101
+          sh individual/test.sh
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'APEX 0.3.5 and HUD 0.1.6 optimized parked test fixes'
+          git push origin HEAD:main
