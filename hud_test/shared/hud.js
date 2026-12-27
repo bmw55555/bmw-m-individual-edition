@@ -838,6 +838,10 @@ class HudApp {
             playerMetadata: (v) => this._mediaFeed('meta', v),
             trackProgress: (v) => this._mediaFeed('progress', v),
         };
+        // Values are notified on change; a parked vehicle may stay silent.
+        // Read getters only where installed SDK metadata says they exist.
+        extra['de.bmw.infotainment.vehicle.Vehicle2'] = { $pollMs: 500 };
+        extra['de.bmw.infrastructure.VehicleInformation'] = { $pollMs: 500 };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
         // "Play demo": this.car becomes the show's stand-in (the car's own data unless the show plays)
         this.demo = new DemoShow(this.car, this._demoHooks(), this.log);
@@ -878,6 +882,10 @@ class HudApp {
         });
         c.on('disconnected', () => {
             this.log.warn('cluster-render disconnected' + tag + ', client will retry');
+            // cluster-render client replays cached layers before emitting ready.
+            // Retire test layers now, while disconnected, rather than replaying
+            // stale content on a connection whose Park evidence may have expired.
+            this._retireParkedLayers();
             if (ci === this.hostCi && this.waze) this.waze.hostState(null);
             this._status();
         });
@@ -1100,10 +1108,13 @@ class HudApp {
         clearTimeout(this.statusAskT);
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
+        if (this.demo && this.demo.real && this.demo.real.stop) this.demo.real.stop();
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
+        this._retireParkedLayers();
+        HudClaim.standing(CLAIM_ID, false);
         this.clients.forEach((c) => c.close());
         this.atlases.clear();
         if (this.gEnvTex) this.gEnvTex.clear();
@@ -1187,13 +1198,20 @@ class HudApp {
     onStatus(fn) { this.statusListeners.push(fn); if (this.lastStatus) fn(this.lastStatus); }
 
     /** The layout name to show now: per drive mode when that's on and known, else the plain setting. */
-    _parkTestAllowed() {
+    _parkTestBlock() {
         const real = this.demo && this.demo.real;
-        if (!real || this.setting('demo') !== 'off' || this.demo.playing()) return false;
+        if (!real || this.setting('demo') !== 'off' || this.demo.playing()) return 'demo or real data unavailable';
         const now = Date.now(), age = real.fieldAt || {}, live = real.live || {};
-        return live.stage === 'P' && live.speed === 0 && age.stage > 0 && age.speed > 0 &&
-            now >= age.stage && now >= age.speed && now - age.stage <= 1500 && now - age.speed <= 1500;
+        const fresh = at => at > 0 && now >= at && now - at <= 1500;
+        if (!fresh(age.speed)) return 'waiting for fresh live speed';
+        if (live.speed !== 0) return 'vehicle not stationary';
+        const sources = Object.values(real.stageSources || {}).filter(x => x && fresh(x.at));
+        if (!sources.some(x => x.stage === 'P')) return 'waiting for fresh live selector P';
+        if (sources.some(x => x.stage !== 'P')) return 'selector not P, invalid or conflicting signals';
+        // Never allow stale/guessed selector data or demo to authorize layers.
+        return null;
     }
+    _parkTestAllowed() { return this._parkTestBlock() === null; }
     _layoutName() {
         if (!this._parkTestAllowed()) return 'off';
         if (this.screen && this.screen.yielded) return 'off';
@@ -1336,6 +1354,7 @@ class HudApp {
         if (this.activeName === 'off' && this.vehHeld) return this.label + ' paused: the car is off or switching on / off (vehicle state ' + this.vstate.text() + '); it comes back when the car is on';
         if (this.activeName === 'off' && this.claimBy) return this.label + ' off: ' + this.claimBy.charAt(0).toUpperCase() + this.claimBy.slice(1) + ' has the HUD; it comes back when that app lets go';
         if (this.activeName === 'off' && this.screen.yielded) return this.label + ' off: ' + this.screen.otherName + ' has the screen, pick one here to take it back';
+        if (this.activeName === 'off' && this._chosenName() !== 'off' && this._parkTestBlock()) return this.label + ' parked test paused: ' + this._parkTestBlock() + '; BMW HUD remains';
         if (this.activeName === 'off') return this.label + ' off' + mode + ": BMW's own " + what + ' shows';
         const name = this._layoutLabel(this.activeName);
         const d = this.car.data();
@@ -1957,8 +1976,22 @@ class HudApp {
         this._status();
     }
 
+    _retireParkedLayers() {
+        this._layerRefs().forEach(r => r.c.drop(r.ref));
+        this.widgets.clear();
+        this.placed = [];
+        this.sheets = [];
+        this.pixelBytes = 0;
+        this.layerStates.clear();
+        this.activeName = 'off';
+        this.stallTimers.forEach(t => clearTimeout(t)); this.stallTimers.clear();
+    }
+
     _rebuildInner() {
-        if (!this.client.ready) return; // the 'ready' handler calls us again
+        if (!this.client.ready) {
+            this._retireParkedLayers();
+            return; // the 'ready' handler calls us again
+        }
         if (this._parkTestAllowed() && this._vehKeep()) return;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));
         this.placed = [];
@@ -2633,7 +2666,16 @@ class HudApp {
     }
 
     _tick() {
-        if (!this._parkTestAllowed() && this.activeName !== 'off') { this._rebuild(); return; }
+        // Re-evaluate the selected layout when real signals arrive late or
+        // become stale. Do not retry every tick if another app owns the HUD.
+        const block = this._parkTestBlock();
+        if (block !== this.parkBlock) {
+            this.parkBlock = block;
+            this.log.info('parked HUD: ' + (block || 'fresh real P and 0 km/h'));
+            this._status();
+        }
+        if (block && this.activeName !== 'off') { this._rebuild(); return; }
+        if (!block && this.client.ready && this.activeName === 'off' && this._layoutName() !== 'off') { this._rebuild(); return; }
         const now = Date.now();
         this._smoothRpm(now);
         this._cueTick(now);

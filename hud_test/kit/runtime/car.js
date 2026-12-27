@@ -106,7 +106,7 @@ class Car {
         this.ctx = ctx; this.log = ctx.log;
         const over = (ctx.spec.config && ctx.spec.config.scaling) || {};
         this.S = Object.assign({}, SCALE, over);
-        this.live = {}; this.fieldAt = {}; this.lastCar = 0; this.listeners = [];
+        this.live = {}; this.stageSources = {}; this.fieldAt = {}; this.stopped = false; this.lastCar = 0; this.listeners = [];
         this.sim = new Sim(); this.simData = this.sim.sample();
         this.demoActive = false; this.guess = new GearGuess();
         const sc = (k, raw) => {
@@ -115,6 +115,7 @@ class Car {
             return raw * c.factor + (c.offset || 0);
         };
         const put = (k, v, tick) => {
+            if (this.stopped) return;
             if (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) { this.fieldAt[k] = 0; return; }
             this.live[k] = v; this.lastCar = Date.now(); this.fieldAt[k] = this.lastCar;
             // learned gear while driving; nothing at a standstill - the guess can't tell P, N or D
@@ -122,28 +123,36 @@ class Car {
             if (k === 'rpm' || k === 'speed') { const g = this.guess.feed(this.live.rpm, this.live.speed); if (g !== null || this.live.speed < 3) this.guessed = this.live.speed < 3 ? undefined : g; }
             if (tick && !this.demoActive) this._emit(this.live, this.lastCar);
         };
+        // Preserve independent selector evidence: a new P from one source
+        // cannot erase fresh conflicting D/R/N from another.
+        const putStage = (source, stage) => {
+            if (this.stopped) return;
+            this.stageSources[source] = { stage: stage || null, at: Date.now() };
+            if (stage) put('stage', stage);
+            else this.fieldAt.stage = 0;
+        };
         const watches = {};
         const add = (iface, field, fn) => { (watches[iface] = watches[iface] || {})[field] = fn; };
         if (groups.includes('rpm')) add('de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2', (v) => put('rpm', sc('rpm', v.actualValueRPMEngineCrankshaft), true));
         if (groups.includes('temps')) add('de.bmw.infotainment.vehicle.CDS', 'statusEngineTemperature', (v) => { put('coolant', sc('temp', v.temperatureEngineDrive)); put('oil', sc('temp', v.temperatureEngineOilDrive)); });
-        if (groups.includes('speed')) add('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', (v) => put('speed', sc('speed', v.speedVehicleCentreOfGravity), true));
+        if (groups.includes('speed')) add('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', (v) => put('speed', sc('speed', v && v.speedVehicleCentreOfGravity), true));
         if (groups.includes('accel')) {
             add('de.bmw.infotainment.vehicle.CDS2', 'statusLongitudinalAccelerationMassCenter', (v) => { const a = sc('accel', v.longitudinalAccelerationCentreOfGravity); put('gLong', a === null ? null : a / 9.80665, true); });
             add('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', (v) => { const a = sc('accel', v.lateralAccelerationCentreOfGravity); put('gLat', a === null ? null : a / 9.80665); });
         }
         if (groups.includes('gear')) {
             add('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', (v) => {
-                const g = gearOf(v.statusActualGearDrive), s = stageOf(v.statusActualStageDrive);
-                put('stage', s);
-                put('program', programOf(v));
+                const g = gearOf(v && v.statusActualGearDrive), s = stageOf(v && v.statusActualStageDrive);
+                putStage('gearbox', s);
+                if (v) put('program', programOf(v));
                 if (g !== undefined) put('gear', g);
             });
             const selSeen = [];
             add('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2', (v) => {
                 const raw = v && v.statusGearSelectionDrive, sel = selectionOf(raw);
                 if (selSeen.length < 12 && selSeen.indexOf(String(raw)) < 0) { selSeen.push(String(raw)); this.log.info('gear selection: ' + JSON.stringify(raw)); }
-                if (!sel) { this.fieldAt.stage = 0; return; }
-                put('stage', sel.stage);
+                putStage('selection', sel && sel.stage);
+                if (!sel) return;
                 put('gear', sel.gear);
             });
         }
@@ -162,14 +171,20 @@ class Car {
         // a while" doesn't mean "no car": once a signal's provider is there, stay on live data
         this.subs = [];
         this.t0 = Date.now();
-        Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, pollMs[iface] ? { pollMs: pollMs[iface] } : undefined)
-            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+        Object.keys(watches).forEach((iface) => {
+            const opts = { pollMs: pollMs[iface], onUnavailable: () => {
+                if (iface === 'de.bmw.infotainment.vehicle.Vehicle2') { this.live.speed = null; this.fieldAt.speed = 0; }
+                if (iface === 'de.bmw.infrastructure.VehicleInformation') { this.live.stage = null; this.fieldAt.stage = 0; this.stageSources = {}; }
+            }};
+            ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, opts)
+                .then((s) => { if (this.stopped) { if (s.shutdown) s.shutdown(); return; } this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); });
+        });
 
         // demo feed (20 Hz) - also keeps the sim warm so switching is seamless. On a busy or
         // slow CPU the timer fires late; replay every missed 50 ms step (up to 3 s) with its own
         // timestamp, so timers, dyno and brake maths see the same data on any machine.
         let simT = Date.now();
-        setInterval(() => {
+        this.demoTimer = setInterval(() => {
             const now = Date.now();
             if (now - simT > 3000) simT = now - 3000;
             const d = this._wantDemo();
@@ -180,6 +195,16 @@ class Car {
                 if (d) this._emit(this.simData, simT);
             }
         }, 50);
+    }
+
+    stop() {
+        this.stopped = true;
+        clearInterval(this.demoTimer);
+        this.subs.forEach(s => { if (s.shutdown) s.shutdown(); });
+        this.subs = [];
+        this.listeners = [];
+        this.fieldAt = {};
+        this.stageSources = {};
     }
 
     /** Has the car answered: a value arrived, or a signal's provider is available. */

@@ -1,0 +1,31 @@
+'use strict';
+// Fresh, read-only selector/speed fixtures. No vehicle or live renderer.
+const assert=require('assert'), path=require('path');
+const root=path.resolve(__dirname,'..'), built=path.join(root,'dist/rb_apex/source/javascript');
+const Car=require(path.join(built,'kit/car')), Hud=require(path.join(built,'hud'));
+const SPEED='de.bmw.infotainment.vehicle.Vehicle2', SELECTOR='de.bmw.infrastructure.VehicleInformation';
+const watched={}; let shutdowns=0;
+const ctx={spec:{config:{}},settings:{get:k=>k==='demo'?'off':undefined},log:{info(){},warn(){}},signals:{watch(iface,inst,handlers,log,opts){ watched[iface]={handlers,opts};return Promise.resolve({shutdown(){shutdowns++;return Promise.resolve();}});}}};
+(async()=>{
+const car=new Car(ctx,['speed','gear'],{[SPEED]:{$pollMs:500},[SELECTOR]:{$pollMs:500}});
+const h=Object.create(Hud.prototype);h.car=car;
+const speed=v=>watched[SPEED].handlers.statusCarSpeed2({speedVehicleCentreOfGravity:v});
+const gear=v=>watched[SELECTOR].handlers.statusGearboxDrive({statusActualGearDrive:'N_OR_P',statusActualStageDrive:v});
+const selection=v=>watched[SELECTOR].handlers.DataPowerTrain2({statusGearSelectionDrive:v});
+assert.equal(watched[SPEED].opts.pollMs,500);assert.equal(watched[SELECTOR].opts.pollMs,500);
+speed(0);assert(h.individualReason(),'missing selector must fail closed');
+gear('P');assert.equal(h.individualReason(),'');
+selection('_1');assert(h.individualReason(),'fresh contrary selector must block');
+gear('P');assert(h.individualReason(),'later P from different source cannot override fresh D');
+selection('P');assert.equal(h.individualReason(),'');
+gear('INVALID');selection('NP');assert(h.individualReason(),'invalid/N-or-P is not fresh Park');
+gear('P');assert(h.individualReason(),'fresh ambiguous second selector cannot authorize');selection('P');assert.equal(h.individualReason(),'');
+car.live.stageSources.selection.at-=3000;car.live.stageSources.gearbox.at-=3000;assert(h.individualReason(),'stale selector must fail closed');
+gear('P');assert.equal(h.individualReason(),'');
+watched[SELECTOR].opts.onUnavailable();assert(h.individualReason(),'lost selector provider must immediately stop overlay');
+gear('P');assert.equal(h.individualReason(),'');
+watched[SPEED].opts.onUnavailable();assert(h.individualReason(),'lost speed provider must immediately stop overlay');
+speed(65535);assert(h.individualReason(),'invalid speed must not pass');speed(0);assert.equal(h.individualReason(),'');
+await Promise.resolve();car.stop();assert(h.individualReason());assert.equal(shutdowns,2);gear('P');speed(0);assert(h.individualReason(),'late data after stop cannot revive overlay');
+console.log('PASS selector polling, conflict, unavailable provider, invalid/stale data, fresh recovery, clean stop');
+})().catch(e=>{console.error(e);process.exit(1);});

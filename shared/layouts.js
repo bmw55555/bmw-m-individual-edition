@@ -126,10 +126,12 @@ class Layouts {
     /** cb() after <data>/layouts/ changes on disk. */
     onChange(cb) { this.changeListeners.push(cb); }
 
+    close() { clearTimeout(this._timer); if (this.watcher) { this.watcher.close(); this.watcher = null; } this.changeListeners = []; }
+
     _watch() {
         try { fs.mkdirSync(this.dir); } catch (e) { /* there already, or the data folder is read-only */ }
         try {
-            fs.watch(this.dir, { persistent: false }, () => {
+            this.watcher = fs.watch(this.dir, { persistent: false }, () => {
                 // debounce: an rsync push touches several files in quick succession
                 clearTimeout(this._timer);
                 this._timer = setTimeout(() => {

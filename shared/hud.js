@@ -847,6 +847,9 @@ class HudApp {
         // interface advertises a getter, request a fresh speed sample; the
         // original 2 s/750 ms fail-closed guards are unchanged.
         extra['de.bmw.infotainment.vehicle.Vehicle2'] = { $pollMs: 500 };
+        // Selector may notify only on a change; poll its read-only getters if the
+        // unit exposes them. The build drops unavailable access flags.
+        extra['de.bmw.infrastructure.VehicleInformation'] = { $pollMs: 500 };
         this.car = new Car(this.ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], extra);
         // "Play demo": this.car becomes the show's stand-in (the car's own data unless the show plays)
         this.demo = new DemoShow(this.car, this._demoHooks(), this.log);
@@ -887,6 +890,7 @@ class HudApp {
         });
         c.on('disconnected', () => {
             this.log.warn('cluster-render disconnected' + tag + ', client will retry');
+            this._retireParkedLayers();
             if (ci === this.hostCi && this.waze) this.waze.hostState(null);
             this._status();
         });
@@ -972,6 +976,7 @@ class HudApp {
     }
 
     start() {
+        if (this.started || this.stopped) return;
         this.log.info('connecting to cluster-render at ' + this.socketPath);
         this.started = true;
         this.clients.forEach((c) => c.connect());
@@ -1101,6 +1106,10 @@ class HudApp {
     }
 
     stop() {
+        if (this.stopped) return;
+        this.stopped = true; this.started = false;
+        if (this.demo) this._guard('demo stop', () => this.demo.stop('App stopped'));
+        if (this.demo && this.demo.real && this.demo.real.stop) this._guard('vehicle feed stop', () => this.demo.real.stop());
         clearInterval(this.tickTimer);
         clearInterval(this.themeTimer);
         clearInterval(this.statusTimer);
@@ -1109,10 +1118,12 @@ class HudApp {
         clearTimeout(this.statusAskT);
         clearTimeout(this.diagTimer); this.diagTimer = null;
         this.vstate.stop();
+        this.layouts.close();
         this.stallTimers.forEach((t) => clearTimeout(t)); this.stallTimers.clear();
         if (this.waze) this._guard('waze stop', () => this.waze.stop());
         if (this.directions) this._guard('directions stop', () => this.directions.stop());
         this._guard('screen stop', () => this.screen.stop());
+        this._retireParkedLayers();
         this.clients.forEach((c) => c.close());
         this.atlases.clear();
         if (this.gEnvTex) this.gEnvTex.clear();
@@ -1200,7 +1211,13 @@ class HudApp {
         const d=this.car.data(), live=d.demo ? (this.car.live || {}) : d, now=Date.now();
         const fresh=t=>isNum(t) && now>=t && now-t<=(d.demo ? 750 : 2000);
         if (!isNum(live.speed) || !fresh(live.speedAt)) return 'Waiting for live speed';
-        if (live.speed!==0 || live.stage!=='P' || !fresh(live.stageAt)) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+        if (live.speed!==0) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+        const sources = live.stageSources;
+        if (sources) {
+            const current = Object.values(sources).filter(x => x && fresh(x.at));
+            if (!current.some(x => x.stage === 'P')) return d.demo ? 'Demo needs live P and 0 km/h' : 'Waiting for fresh live selector P';
+            if (current.some(x => x.stage !== 'P')) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
+        } else if (live.stage!=='P' || !fresh(live.stageAt)) return d.demo ? 'Demo needs live P and 0 km/h' : 'Autostart test needs live P and 0 km/h';
         return '';
     }
     _layoutName() {
@@ -2013,8 +2030,15 @@ class HudApp {
         this._status();
     }
 
+    _retireParkedLayers() {
+        this._layerRefs().forEach(r => r.c.drop(r.ref));
+        this.widgets.clear(); this.placed = []; this.sheets = [];
+        this.pixelBytes = 0; this.layerStates.clear(); this.activeName = 'off';
+        this.stallTimers.forEach(t => clearTimeout(t)); this.stallTimers.clear();
+    }
+
     _rebuildInner() {
-        if (!this.client.ready) return; // the 'ready' handler calls us again
+        if (this.stopped || !this.client.ready) { this._retireParkedLayers(); return; }
         // A parked-test overlay must not remain visible after its safety guard fails.
         if (!this.individualReason() && this._vehKeep()) return;
         this._layerRefs().forEach((r) => r.c.drop(r.ref));

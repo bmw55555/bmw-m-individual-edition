@@ -16,12 +16,14 @@ const Page = require('./page');
  * start() when it was opened first. null when it failed (nothing drawn, but the app stays up: an exit here would
  * count as a crash on the car). */
 function startHud(ctx) {
+    let hud = null;
     try {
-        const hud = new HudApp(ctx);
+        hud = new HudApp(ctx);
         hud.start();
-        process.on('exit', () => { try { hud.stop(); } catch (e) { /* exiting anyway */ } });
+        process.once('exit', () => { try { hud.stop(); } catch (e) { /* exiting anyway */ } });
         return hud;
     } catch (e) {
+        if (hud) { try { hud.stop(); } catch (_) {} }
         ctx.log.error('Cluster failed to start: ' + (e && e.stack || e));
         return null;
     }

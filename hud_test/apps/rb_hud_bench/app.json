@@ -2,7 +2,7 @@
   "id": "rb_hud_bench",
   "title": "Ruslan Individual Edition — parked test",
   "description": "Pre-release stationary-only HUD test; no autostart. Do not use while driving.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "vendor": "RB",
   "loggingId": "RBHD",
   "autostart": false,
@@ -60,8 +60,8 @@
       "_optional": "an M car's drive mode (issue #8)"
     },
     "de.bmw.infrastructure.VehicleInformation": {
-      "statusGearboxDrive": "s",
-      "DataPowerTrain2": "s"
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "rs"
     },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "_instances": "SystemFunctionsInternalTasuInst1",

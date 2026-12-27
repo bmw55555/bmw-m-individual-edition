@@ -1,8 +1,8 @@
 {
   "id": "rb_apex",
   "title": "RB Apex",
-  "description": "RB Apex | Individual Edition for iDrive 7. Parked-only autostart test; not a road-use release.",
-  "version": "0.3.4",
+  "description": "RB Apex | Individual Edition for iDrive 7. Optimized parked-only test; not for driving.",
+  "version": "0.3.5",
   "vendor": "custom",
   "loggingId": "RBAP",
   "autostart": true,
@@ -56,8 +56,8 @@
       "statusVehicleDynamicEngine": "rs"
     },
     "de.bmw.infrastructure.VehicleInformation": {
-      "statusGearboxDrive": "s",
-      "DataPowerTrain2": "s"
+      "statusGearboxDrive": "rs",
+      "DataPowerTrain2": "rs"
     },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "_instances": "SystemFunctionsInternalTasuInst1",

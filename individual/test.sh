@@ -15,3 +15,6 @@ node --check kit/runtime/car.js
 node individual/test.js
 
 node individual/poll_test.js
+node individual/selector_test.js
+
+node individual/autostart_test.js

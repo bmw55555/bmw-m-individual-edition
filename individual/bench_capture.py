@@ -97,19 +97,24 @@ print('GLES renderer:',getstr(0x1F01).decode(),flush=True)
 sig(0,750);post('/drive',{'value':1});post('/setting',{'key':'holiday','value':'off'});post('/setting',{'key':'hudLayout','value':'individual'});time.sleep(2)
 e=snapshot();print('layers',len(e['layers']),'pixel bytes',e['pixels'],collections.Counter(x['state'] for x in e['layers']),flush=True)
 assert e['layers'],'no rendered layers';assert all(x['state']=='shown' for x in e['layers']), 'layer not shown'
-p=road(e);time.sleep(.45);p2=road(snapshot());assert p==p2,(p,p2);render(e,out/'00_stationary.png')
-post('/setting',{'key':'demo','value':'on'});time.sleep(1);demo=snapshot();assert demo['layers'],'park preview missing';render(demo,out/'04_park.png');print('PASS demo parked',flush=True)
+p=road(e);time.sleep(4.5);p2=road(snapshot());assert p==p2,(p,p2);render(e,out/'00_stationary.png');print('PASS stationary display remains active over freshness window',flush=True)
+post('/setting',{'key':'demo','value':'on'});time.sleep(1);demo=snapshot();assert demo['layers'],'park preview missing';render(demo,out/'04_park.png');print('PASS demonstration still requires P and live zero',flush=True)
 post('/setting',{'key':'demo','value':'off'});time.sleep(.6)
-sig(88,2200);time.sleep(1);e=snapshot();p=road(e);time.sleep(.25);p2=road(snapshot());assert p!=p2,(p,p2);render(e,out/'01_driving.png');print('PASS road stationary and moving',p,p2,flush=True)
+sig(88,2200);time.sleep(.8);assert not snapshot()['layers'],'non-zero speed failed to release overlay';print('PASS moving car returns to stock cluster',flush=True)
 v=values()
 for k,expected in {'speed':88,'rpm':2200,'oil':104,'coolant':92,'gear':5,'fuelL':49,'range':440,'ambient':-4}.items(): assert abs(v[k]-expected)<0.1,(k,v[k],expected)
-print('PASS raw SOME/IP fixture decoding: speed, RPM, oil, coolant, gear, fuel, range, ambient',flush=True)
-sig(128,3500);time.sleep(1);render(snapshot(),out/"02_high.png")
-sig(45,1500);time.sleep(1);render(snapshot(),out/"03_half.png")
-sig(0,750);time.sleep(.45);p=road(snapshot());time.sleep(.5);p2=road(snapshot());assert p==p2;print('PASS stop freezes animation',flush=True)
-post('/signals',{'mode':'manual','values':{'speedFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'missing speed did not release custom layers';print('PASS missing speed releases all custom layers',flush=True)
-sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh speed';print('PASS fresh speed restores chosen theme',flush=True)
-post('/signals',{'mode':'manual','values':{'speedFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid speed did not release custom layers';print('PASS invalid speed releases all custom layers',flush=True)
+sig(0,750);time.sleep(1);assert snapshot()['layers'],'no recovery in P';print('PASS fresh P restores selected theme',flush=True)
+post('/signals',{'mode':'manual','values':{'speed':0,'rpm':750,'stage':'D','condition':10}});time.sleep(.8);assert not snapshot()['layers'],'D with zero speed did not release custom layers';print('PASS D at zero releases overlay',flush=True)
+sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on P'
+post('/signals',{'mode':'manual','values':{'speed':0,'stageFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'stale selector did not release custom layers';print('PASS stale selector releases overlay',flush=True)
+sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh P'
+post('/signals',{'mode':'manual','values':{'speed':0,'stageFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid selector did not release custom layers';print('PASS invalid selector releases overlay',flush=True)
+sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh stage'
+post('/signals',{'mode':'manual','values':{'speed':0,'stage':'P','selection':'R','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'conflicting selector did not release custom layers';print('PASS contradictory selector releases overlay',flush=True)
+sig(0,750);time.sleep(2.8);assert snapshot()['layers'],'no recovery after contrary source becomes stale'
+post('/signals',{'mode':'manual','values':{'speedFault':'missing','rpm':750,'condition':10}});time.sleep(2.8);assert not snapshot()['layers'],'missing speed did not release custom layers';print('PASS missing speed releases overlay',flush=True)
+sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery on fresh speed'
+post('/signals',{'mode':'manual','values':{'speedFault':'invalid','rpm':750,'condition':10}});time.sleep(.8);assert not snapshot()['layers'],'invalid speed did not release custom layers';print('PASS invalid speed releases overlay',flush=True)
 sig(0,750);time.sleep(.8);assert snapshot()['layers'],'no recovery after invalid speed'
 post('/setting',{'key':'hudLayout','value':'off'});time.sleep(.6);e=snapshot();assert not e['layers'],str(e);print('PASS Off releases all simulated layers',flush=True)
 print('PASS GPU shaders compiled/linked/rendered:',len(cache),flush=True)

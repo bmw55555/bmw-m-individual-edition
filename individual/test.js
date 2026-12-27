@@ -22,7 +22,7 @@ console.log('PASS speed/RPM gauge fraction and road phase; stationary and invali
 h._raw=originalRaw;h._chosenName=()=> 'individual';h.vstate={hold:()=>false};h.screen={yielded:false};d.speed=10;d.speedAt=Date.now();assert.equal(h._layoutName(),'off');d.speed=0;d.stage='P';d.stageAt=Date.now();assert.equal(h._layoutName(),'individual');d.speedAt-=5000;assert.equal(h._layoutName(),'off');d.speedAt=Date.now();d.stage='D';assert.equal(h._layoutName(),'off');d.demo=true;assert.equal(h._layoutName(),'off');console.log('PASS parked-only startup guard: moving, non-P and stale data return to native cluster');
 const a=JSON.parse(fs.readFileSync(path.join(root,'apps/rb_apex/app.json')));
 for(const k of ['hudLayout','demo'])assert.equal(a.settings.find(s=>s.key===k).default,'off');assert.equal(a.autostart,true);assert.equal(a.settings.find(s=>s.key==='autoStart').default,true);assert.equal(a.settings.find(s=>s.key==='autoStart').reset,1);console.log('PASS native autostart enabled and one-time settings migration; Off/demo defaults retained');
-assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.4');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
+assert.equal(a.id,'rb_apex');assert.equal(a.version,'0.3.5');assert.equal(a.title,'RB Apex');assert.equal(a.loggingId,'RBAP');
 for(const size of ['big','small']){const pic=assets.json('previews/individual.json')[size]; assert.equal(require('zlib').inflateSync(Buffer.from(pic.z,'base64')).length,pic.w*pic.h*4);}
 console.log('PASS RB Apex identity and both packed previews');
 assert(!raw.widgets.some(w=>w.id==='rpm_live'||w.token==='indRpm'));

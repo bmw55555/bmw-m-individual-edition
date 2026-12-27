@@ -63,11 +63,11 @@ async function watch(iface, instance, handlers, log, opts) {
         // newer notification or by provider disappearance.
         const inFlight = {}, epochs = {};
         let generation = 0;
-        let pollTimer = null;
+        let pollTimer = null, stopped = false, availabilityKnown = false;
         const oldShutdown = res.shutdown;
-        res.shutdown = () => { clearInterval(pollTimer); generation++; return oldShutdown(); };
+        res.shutdown = () => { clearInterval(pollTimer); stopped = true; res.available = false; generation++; return oldShutdown(); };
         const fetchAll = () => fields.forEach((f) => {
-            if (!(cfg.fields && cfg.fields[f] && cfg.fields[f].getter) || inFlight[f]) return;
+            if (stopped || !(cfg.fields && cfg.fields[f] && cfg.fields[f].getter) || inFlight[f]) return;
             const gen = generation, epoch = epochs[f] || 0;
             inFlight[f] = true;
             Promise.resolve().then(() => p.getValue(f, opts && opts.pollMs === 500 ? 1000 : 3000)).then((v) => {
@@ -79,11 +79,11 @@ async function watch(iface, instance, handlers, log, opts) {
             log.info('signals ' + iface + ': polling getters ' + (readable.join(', ') || '(none; notifications only)') + ' every ' + opts.pollMs + ' ms');
         }
         await nativeTick(() => {
-            try { return p.subscribeToAvailability((a) => { if (res.available !== !!a) generation++; res.available = !!a; if (a) setImmediate(fetchAll); }); } catch (e) { return null; /* older binding */ }
+            try { return p.subscribeToAvailability((a) => { if (stopped) return; availabilityKnown = true; if (res.available !== !!a) generation++; res.available = !!a; if (a) setImmediate(fetchAll); else if (opts && opts.onUnavailable) opts.onUnavailable(); }); } catch (e) { return null; /* older binding */ }
         });
         for (const f of fields) {
             try {
-                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { epochs[f] = (epochs[f] || 0) + 1; handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
+                await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => { try { if (stopped || (availabilityKnown && !res.available)) return; epochs[f] = (epochs[f] || 0) + 1; handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); } } }));
             } catch (e) {
                 if (log) log.warn('subscribe ' + iface + '.' + f + ': ' + e);
             }

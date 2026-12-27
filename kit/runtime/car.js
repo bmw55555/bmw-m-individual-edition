@@ -106,7 +106,7 @@ class Car {
         this.ctx = ctx; this.log = ctx.log;
         const over = (ctx.spec.config && ctx.spec.config.scaling) || {};
         this.S = Object.assign({}, SCALE, over);
-        this.live = {}; this.lastCar = 0; this.listeners = [];
+        this.live = { stageSources: {} }; this.lastCar = 0; this.listeners = []; this.stopped = false;
         this.sim = new Sim(); this.simData = this.sim.sample();
         this.demoActive = false; this.guess = new GearGuess();
         const sc = (k, raw) => {
@@ -115,6 +115,7 @@ class Car {
             return raw * c.factor + (c.offset || 0);
         };
         const put = (k, v, tick) => {
+            if (this.stopped) return;
             if (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) return;
             this.live[k] = v; this.lastCar = Date.now();
             this.live[k+'At'] = this.lastCar;
@@ -122,6 +123,16 @@ class Car {
             // there, and "N" shown in park or in D was wrong
             if (k === 'rpm' || k === 'speed') { const g = this.guess.feed(this.live.rpm, this.live.speed); if (g !== null || this.live.speed < 3) this.guessed = this.live.speed < 3 ? undefined : g; }
             if (tick && !this.demoActive) this._emit(this.live, this.lastCar);
+        };
+        // Each selector source carries its own timestamp. A later P from another
+        // provider must not override a fresh contradictory D/N/R indication.
+        const putStage = (source, stage) => {
+            if (this.stopped) return;
+            this.live.stageSources[source] = { stage: stage || null, at: Date.now() };
+            if (stage !== undefined) put('stage', stage);
+            else if (!Object.values(this.live.stageSources).some(x => x.stage && Date.now() - x.at <= 2000)) {
+                this.live.stage = null; this.live.stageAt = 0;
+            }
         };
         const watches = {};
         const add = (iface, field, fn) => { (watches[iface] = watches[iface] || {})[field] = fn; };
@@ -136,8 +147,8 @@ class Car {
         }
         if (groups.includes('gear')) {
             add('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', (v) => {
-                const g = gearOf(v.statusActualGearDrive), s = stageOf(v.statusActualStageDrive);
-                if (s !== undefined) put('stage', s);
+                const g = gearOf(v && v.statusActualGearDrive), s = stageOf(v && v.statusActualStageDrive);
+                putStage('gearbox', s);
                 put('program', programOf(v));
                 if (g !== undefined) put('gear', g);
             });
@@ -145,8 +156,8 @@ class Car {
             add('de.bmw.infrastructure.VehicleInformation', 'DataPowerTrain2', (v) => {
                 const raw = v && v.statusGearSelectionDrive, sel = selectionOf(raw);
                 if (selSeen.length < 12 && selSeen.indexOf(String(raw)) < 0) { selSeen.push(String(raw)); this.log.info('gear selection: ' + JSON.stringify(raw)); }
+                putStage('selection', sel && sel.stage);
                 if (!sel) return;
-                if (sel.stage !== undefined) put('stage', sel.stage);
                 put('gear', sel.gear);
             });
         }
@@ -165,14 +176,20 @@ class Car {
         // a while" doesn't mean "no car": once a signal's provider is there, stay on live data
         this.subs = [];
         this.t0 = Date.now();
-        Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, pollMs[iface] ? { pollMs: pollMs[iface] } : undefined)
-            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+        Object.keys(watches).forEach((iface) => {
+            const opts = { pollMs: pollMs[iface], onUnavailable: () => {
+                if (iface === 'de.bmw.infotainment.vehicle.Vehicle2') { this.live.speed = null; this.live.speedAt = 0; }
+                if (iface === 'de.bmw.infrastructure.VehicleInformation') { this.live.stage = null; this.live.stageAt = 0; this.live.stageSources = {}; }
+            }};
+            ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, opts)
+                .then((s) => { if (this.stopped) { s.shutdown(); return; } this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); });
+        });
 
         // demo feed (20 Hz) - also keeps the sim warm so switching is seamless. On a busy or
         // slow CPU the timer fires late; replay every missed 50 ms step (up to 3 s) with its own
         // timestamp, so timers, dyno and brake maths see the same data on any machine.
         let simT = Date.now();
-        setInterval(() => {
+        this.demoTimer = setInterval(() => {
             const now = Date.now();
             if (now - simT > 3000) simT = now - 3000;
             const d = this._wantDemo();
@@ -183,6 +200,17 @@ class Car {
                 if (d) this._emit(this.simData, simT);
             }
         }, 50);
+    }
+
+    stop() {
+        if (this.stopped) return;
+        this.stopped = true;
+        clearInterval(this.demoTimer);
+        this.subs.forEach(s => { if (s.shutdown) s.shutdown(); });
+        this.subs = [];
+        this.listeners = [];
+        this.live.speed = null; this.live.speedAt = 0;
+        this.live.stage = null; this.live.stageAt = 0; this.live.stageSources = {};
     }
 
     /** Has the car answered: a value arrived, or a signal's provider is available. */
