@@ -1,0 +1,62 @@
+name: Add verified parked HUD to APEX catalog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-parked-hud.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'bmw55555/bmw-m-individual-edition'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Place isolated and verified sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --max-time 60 'https://raw.githubusercontent.com/bmw55555/rb-hud-individual-edition/b390fec6ab8fc68c189a55faa6d3236ae396ac4a/RB_HUD_015_PARKED_TEST_SOURCE.zip' -o /tmp/rb-hud.zip
+          echo '62a33515938147f87e415eef2c56696d9fd516a613f294da56de31f34c63619a  /tmp/rb-hud.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import json, pathlib, hashlib, zipfile
+          root=pathlib.Path('.')
+          manifest=root/'mgu-repo.json'
+          apex=root/'apps/rb_apex/app.json'
+          assert hashlib.sha256(apex.read_bytes()).hexdigest() == 'ace1b19f65a5df2e8e94b3ace49161b4071ed32dd14f0ea3cd67417a299f300a'
+          assert hashlib.sha256(manifest.read_bytes()).hexdigest() == '93a1014d0c600d3cb14f45cb32409a98b8a1ba3346b1f8d97d35187abef8898e'
+          dst=root/'hud_test'
+          assert not dst.exists()
+          count=0
+          with zipfile.ZipFile('/tmp/rb-hud.zip') as archive:
+              assert archive.testzip() is None
+              for n in archive.namelist():
+                  p=pathlib.PurePosixPath(n)
+                  assert not p.is_absolute() and '..' not in p.parts
+                  if p.parts[0] in ('apps','shared','kit') or n in ('README.md','LICENSE'):
+                      assert 'oap-sdk' not in p.parts and 'dist' not in p.parts
+                      archive.extract(n,dst)
+                      count+=1
+          assert count==136
+          hud=json.loads((dst/'apps/rb_hud_bench/app.json').read_text())
+          assert hud['id']=='rb_hud_bench' and hud['version']=='0.1.5' and hud['autostart'] is False
+          assert hud['config']['parkedTestOnly'] is True
+          settings={s['key']:s['default'] for s in hud['settings']}
+          assert settings['hudLayout']=='off' and settings['autoStart'] is False and settings['demo']=='off'
+          for name in hud['shared']:
+              assert (dst/'shared'/name).is_file()
+          d=json.loads(manifest.read_text())
+          d['components']=[{'id':'rb_hud_bench','kind':'app','path':'hud_test/apps/rb_hud_bench','manifest':'app.json','mguHmi':['ID7'],'build':{'python':'hud_test/kit/tools/build_checked.py','args':['{id}'],'sdk':'hud_test/oap-sdk','output':'hud_test/dist/{id}@{version}.tgz','shared':['hud_test/kit','hud_test/shared']}}]
+          manifest.write_text(json.dumps(d,indent=2)+'\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- mgu-repo.json hud_test
+          python3 - <<'PY'
+          import subprocess
+          paths=subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()
+          assert len(paths)==137 and all(p=='mgu-repo.json' or p.startswith('hud_test/') for p in paths), paths
+          PY
+          git commit -m 'Add isolated HUD 0.1.5 parked test to existing APEX source'
+          git push origin HEAD:main
